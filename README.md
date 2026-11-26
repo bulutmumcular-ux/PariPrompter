@@ -4,12 +4,12 @@ Sahnedeki konuşmacının metnini bir TV'den okuyabilmesi için tek dosyalık bi
 (src: Claude, 2026-10-26 — tasarım: claude.ai "TV Prompter" canvas'ı, https://claude.ai/artifact/JZj8uhyYcXLT5c4dJEZTie)
 
 ## Açmak
-- `prompter.html` dosyasına çift tıklayın. En iyi sonuç için **Chrome** ya da **Edge** kullanın.
-- `fonts/` klasörü dosyanın yanında durmalı (Paribu yazı tipi). Yoksa sistem yazı tipine düşer, uygulama yine çalışır.
+- **`PariPrompter.html`** tek başına yeter: yazı tipleri dosyanın içinde. USB'ye ya da paylaşılan klasöre kopyalayıp çift tıklayın; internet ve kurulum gerekmez. En iyi sonuç için **Chrome** ya da **Edge** kullanın.
+- `PariPrompter.html` derlenmiş dosyadır; elle düzenlemeyin. Değişiklikler `prompter.html`'de yapılır, sonra `python3 build.py` çalıştırılır (yazı tiplerini `fonts/` klasöründen dosyaya gömer).
 
 ## İki ekranla kullanım (dizüstü + TV)
 1. TV'yi HDMI ile bağlayın ve ekranı **genişletin** (yansıtma değil).
-2. `prompter.html`'i açın, metni yapıştırın ya da **Metni içe aktar** ile .txt yükleyin (dosyayı metin alanına sürüklemek de olur).
+2. `PariPrompter.html`'i açın, metni yapıştırın ya da **Metni içe aktar** ile .txt yükleyin (dosyayı metin alanına sürüklemek de olur).
 3. **TV penceresini aç**'a basın. Chrome/Edge izin isterse verin: pencere doğrudan TV'de açılır. Açılmazsa pencereyi TV'ye sürükleyin.
 4. TV penceresinde **Tam ekran için tıklayın** yazısına bir kez tıklayın (ya da `F`).
 5. Dizüstündeki panelden yönetin: metin, hız, yazı boyutu, okuma çizgisi, metin genişliği, ayna ve zamanlayıcı TV'ye anında gider.
