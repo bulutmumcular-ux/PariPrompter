@@ -75,6 +75,12 @@ kbd { font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 6px; back
 .text p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .text .cue { align-self: flex-start; font-size: .5em; font-weight: 500; color: var(--tv-bg); background: var(--brand); padding: .2em .9em; border-radius: 999px; }
 .text .end { color: var(--tv-dim); }
+.text .w.read { color: #6E6E6E; transition: color .3s ease; }
+.meter { height: 8px; border-radius: 999px; background: var(--bg-strong); overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: var(--brand); transition: width .1s linear; }
+.heard { min-height: 24px; margin: 0; font-size: 15px; line-height: 24px; color: var(--fg-1); }
+.heard:empty::before { content: "Duyulan sözcükler burada görünür"; color: var(--fg-3); }
+.badge.warn { color: #FFFFFF; background: var(--neg); }
 .dim { position: absolute; left: 0; right: 0; top: 0; background: rgba(18,18,18,.6); pointer-events: none; }
 .band { position: absolute; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 40px; pointer-events: none; }
 .band i { width: 64px; height: 10px; border-radius: 999px; background: var(--brand); }
@@ -211,6 +217,26 @@ body.tv.ask-fs .overlay { display: flex; }
         </label>
       </section>
 
+      <section class="card" id="voiceCard">
+        <label class="check">
+          <span style="display: flex; flex-direction: column; gap: 2px;">
+            <h2>Sesle takip</h2>
+            <span class="hint">Konuşmacı okudukça metin kendiliğinden ilerler. Başlat'a basınca mikrofon dinlemeye başlar.</span>
+          </span>
+          <input id="follow" type="checkbox" aria-label="Sesle takip">
+        </label>
+        <div class="between">
+          <div class="seg" role="group" aria-label="Konuşma dili">
+            <button id="langTr" type="button">Türkçe</button>
+            <button id="langEn" type="button">English</button>
+          </div>
+          <span id="voiceState" class="badge">Kapalı</span>
+        </div>
+        <div class="meter" aria-hidden="true"><i id="level"></i></div>
+        <p id="heard" class="heard" aria-live="polite"></p>
+        <p id="voiceNote" class="hint"></p>
+      </section>
+
       <section class="card" style="gap: 12px;">
         <h2>Elle kaydırma</h2>
         <div class="row">
@@ -255,6 +281,7 @@ body.tv.ask-fs .overlay { display: flex; }
           <kbd>+ −</kbd><span>Hızlandır / yavaşlat</span>
           <kbd>R</kbd><span>Başa dön</span>
           <kbd>M</kbd><span>Ayna</span>
+          <kbd>V</kbd><span>Sesle takip aç / kapa</span>
           <kbd>F</kbd><span>Tam ekran (TV görünümü)</span>
           <kbd>Esc</kbd><span>Bu penceredeki TV görünümünden çık</span>
         </div>
@@ -272,8 +299,9 @@ body.tv.ask-fs .overlay { display: flex; }
   const PX_PER_SPEED = 11.25;          // px/s per speed step on the 1920x1080 stage
   // shared keys and their types: anything else in a message is ignored
   const SHARED = { script: 'string', speed: 'number', fontSize: 'number', linePct: 'number', width: 'number', mirror: 'boolean',
-    playing: 'boolean', offset: 'number', timerOn: 'boolean', timerMode: 'string', timerTarget: 'number', elapsed: 'number' };
-  const SAVED_KEYS = ['script', 'speed', 'fontSize', 'linePct', 'width', 'mirror', 'timerOn', 'timerMode', 'timerTarget'];
+    playing: 'boolean', offset: 'number', timerOn: 'boolean', timerMode: 'string', timerTarget: 'number', elapsed: 'number',
+    follow: 'boolean', lang: 'string', wordIdx: 'number' };
+  const SAVED_KEYS = ['script', 'speed', 'fontSize', 'linePct', 'width', 'mirror', 'timerOn', 'timerMode', 'timerTarget', 'follow', 'lang'];
 
   const $ = (id) => document.getElementById(id);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -283,7 +311,8 @@ body.tv.ask-fs .overlay { display: flex; }
   try { saved = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (e) { saved = {}; }
   const S = {
     script: DEFAULT_SCRIPT, speed: 3, fontSize: 72, linePct: 35, width: 1500, mirror: false,
-    playing: false, offset: 0, timerOn: true, timerMode: 'up', timerTarget: 5, elapsed: 0
+    playing: false, offset: 0, timerOn: true, timerMode: 'up', timerTarget: 5, elapsed: 0,
+    follow: false, lang: 'tr', wordIdx: 0
   };
   SAVED_KEYS.forEach((k) => { if (typeof saved[k] === SHARED[k]) S[k] = saved[k]; });
 
@@ -294,6 +323,8 @@ body.tv.ask-fs .overlay { display: flex; }
   let dragging = null;
   let scale = 0.3;
   let renderedScript = null;
+  let wordEls = [], wordKeys = null, shownIdx = -1;
+  let voiceTarget = null;   // scroll offset the voice follower is easing toward
 
   // ---------- transport: direct window link + BroadcastChannel ----------
   let bc = null;
@@ -321,6 +352,7 @@ body.tv.ask-fs .overlay { display: flex; }
       if (k in msg.data && typeof msg.data[k] === SHARED[k]) S[k] = msg.data[k];
     });
     if (S.timerMode !== 'down') S.timerMode = 'up';
+    if (S.lang !== 'en') S.lang = 'tr';
     render();
   }
 
@@ -337,12 +369,17 @@ body.tv.ask-fs .overlay { display: flex; }
   const lineY = () => Math.round(1080 * S.linePct / 100);
   const lineH = () => Math.round(S.fontSize * 1.38);
   const maxOffset = () => Math.max(0, textEl.offsetHeight - lineY() - 1080);
-  const scrollTo = (v) => update({ offset: clamp(v, 0, maxOffset()) });
+  const scrollTo = (v) => {
+    const offset = clamp(v, 0, maxOffset());
+    if (S.follow) { voiceTarget = null; follow.ptr = wordAtOffset(offset); follow.heard = []; update({ offset, wordIdx: follow.ptr }); }
+    else update({ offset });
+  };
   const paraStarts = () => Array.from(textEl.children).map((el) => el.offsetTop - lineY()).filter((v) => v >= 0);
 
   const ACTIONS = {
     toggle: () => update({ playing: !S.playing }),
-    restart: () => update({ offset: 0, playing: false }),
+    restart: () => { voiceTarget = null; follow.ptr = 0; follow.heard = []; update({ offset: 0, playing: false, wordIdx: 0 }); },
+    follow: () => { voiceTarget = null; follow.ptr = wordAtOffset(S.offset); update({ follow: !S.follow, wordIdx: follow.ptr }); },
     slower: () => update({ speed: clamp(S.speed - 1, 1, 10) }),
     faster: () => update({ speed: clamp(S.speed + 1, 1, 10) }),
     smaller: () => update({ fontSize: clamp(S.fontSize - 8, 16, 160) }),
@@ -362,10 +399,27 @@ body.tv.ask-fs .overlay { display: flex; }
   }
   function renderScript() {
     textEl.textContent = '';
+    wordEls = [];
+    wordKeys = null;
+    shownIdx = -1;
+    follow.ptr = 0;
+    follow.heard = [];
+    voiceTarget = null;
     S.script.split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean).forEach((t) => {
       const p = document.createElement('p');
       const cue = /^\[(.*)\]$/s.exec(t);
-      if (cue) { p.className = 'cue'; p.textContent = cue[1].trim(); } else { p.textContent = t; }
+      if (cue) { p.className = 'cue'; p.textContent = cue[1].trim(); }
+      else {
+        t.split(/(\s+)/).forEach((part) => {
+          if (!part) return;
+          if (/^\s+$/.test(part)) { p.appendChild(document.createTextNode(part)); return; }
+          const w = document.createElement('span');
+          w.className = 'w';
+          w.textContent = part;
+          p.appendChild(w);
+          wordEls.push(w);
+        });
+      }
       textEl.appendChild(p);
     });
     const end = document.createElement('p');
@@ -389,12 +443,17 @@ body.tv.ask-fs .overlay { display: flex; }
     textEl.style.paddingTop = ly + 'px';
     textEl.style.transform = 'translateY(' + (-Math.round(S.offset)) + 'px)';
     $('flip').style.transform = S.mirror ? 'scaleX(-1)' : '';
+    const idx = S.follow ? S.wordIdx : -1;
+    if (idx !== shownIdx) {
+      wordEls.forEach((w, i) => w.classList.toggle('read', i < idx));
+      shownIdx = idx;
+    }
     $('dim').style.height = Math.max(0, ly - Math.round(lh * 0.15)) + 'px';
     $('band').style.top = (ly - Math.round(lh * 0.15)) + 'px';
     $('band').style.height = lh + 'px';
 
     const pct = Math.min(100, Math.round(S.offset / (maxOffset() || 1) * 100));
-    $('tvState').textContent = S.playing ? 'Akıyor' : 'Beklemede';
+    $('tvState').textContent = S.playing ? (S.follow ? 'Sesle takip' : 'Akıyor') : 'Beklemede';
     $('tvState').classList.toggle('live', S.playing);
     $('tvPct').textContent = '%' + pct;
     $('tvInfo').textContent = 'Hız ' + S.speed + ' · Yazı ' + S.fontSize + ' px' + (S.mirror ? ' · Aynalı' : '');
@@ -423,6 +482,11 @@ body.tv.ask-fs .overlay { display: flex; }
     setIfIdle($('width'), String(S.width));
     setIfIdle($('target'), String(S.timerTarget));
     $('mirror').checked = S.mirror;
+    $('follow').checked = S.follow;
+    $('langTr').setAttribute('aria-pressed', String(S.lang === 'tr'));
+    $('langEn').setAttribute('aria-pressed', String(S.lang === 'en'));
+    $('speed').disabled = S.follow;
+    syncVoice();
     $('timerOn').checked = S.timerOn;
     $('speedVal').textContent = S.speed + ' / 10';
     $('sizeVal').textContent = S.fontSize + ' px';
@@ -464,6 +528,9 @@ body.tv.ask-fs .overlay { display: flex; }
   $('line').addEventListener('input', (e) => update({ linePct: Number(e.target.value) }));
   $('width').addEventListener('input', (e) => update({ width: Number(e.target.value) }));
   $('mirror').addEventListener('change', ACTIONS.mirror);
+  $('follow').addEventListener('change', ACTIONS.follow);
+  $('langTr').addEventListener('click', () => { if (S.lang !== 'tr') { voice.stop(); update({ lang: 'tr' }); } });
+  $('langEn').addEventListener('click', () => { if (S.lang !== 'en') { voice.stop(); update({ lang: 'en' }); } });
   $('play').addEventListener('click', ACTIONS.toggle);
   $('restart').addEventListener('click', ACTIONS.restart);
   $('timerOn').addEventListener('change', () => update({ timerOn: !S.timerOn }));
@@ -533,6 +600,218 @@ body.tv.ask-fs .overlay { display: flex; }
   window.addEventListener('pointermove', poke);
   window.addEventListener('pointerdown', poke);
 
+  // ---------- voice follow: speech recognition + aligning what was heard to the script ----------
+  // Desktop app: Vosk runs locally (offline) with the models shipped in the app.
+  // Browser: falls back to the browser's own speech recognition (Chrome/Edge; needs internet).
+  const follow = { ptr: 0, heard: [], partial: [] };
+  const locale = () => (S.lang === 'tr' ? 'tr-TR' : 'en-US');
+  function norm(w) {
+    return w.toLocaleLowerCase(locale()).normalize('NFC').replace(/[’'`]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+  }
+  const tokens = (text) => text.split(/\s+/).map(norm).filter(Boolean);
+  function keys() {
+    if (!wordKeys || wordKeys.lang !== S.lang) { wordKeys = wordEls.map((w) => norm(w.textContent)); wordKeys.lang = S.lang; }
+    return wordKeys;
+  }
+  function wordAtOffset(offset) {
+    const y = offset + lineY() - 4;
+    const i = wordEls.findIndex((w) => w.offsetTop >= y);
+    return i < 0 ? wordEls.length : i;
+  }
+  function lev(a, b) {
+    if (Math.abs(a.length - b.length) > 2) return 3;
+    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  function sim(a, b) {
+    if (a === b) return 2;
+    const n = Math.max(a.length, b.length);
+    if (Math.min(a.length, b.length) >= 3 && lev(a, b) <= (n >= 7 ? 2 : 1)) return 1.5;
+    return -1;
+  }
+  // local alignment of the last heard words against a window of the script;
+  // returns the script index the speaker has most likely reached
+  function locate(h, lo, hi) {
+    const k = keys();
+    let best = null;
+    let prev = new Array(hi - lo + 2).fill(0);
+    for (let i = 1; i <= h.length; i++) {
+      const cur = [0];
+      for (let j = 1; j <= hi - lo + 1; j++) {
+        const s = Math.max(0, prev[j - 1] + sim(h[i - 1], k[lo + j - 1]), prev[j] - 1, cur[j - 1] - 1);
+        cur[j] = s;
+        // words heard after the matched one are counted as still to come
+        const score = s - (h.length - i);
+        const pos = lo + j - 1 + (h.length - i) + 1;
+        if (s > 0 && (!best || score > best.score)) best = { score, pos };
+      }
+      prev = cur;
+    }
+    return best;
+  }
+  function onHeard(text, isFinal) {
+    const t = tokens(text);
+    if (isFinal) { follow.heard = follow.heard.concat(t).slice(-12); follow.partial = []; }
+    else follow.partial = t;
+    const h = follow.heard.concat(follow.partial).slice(-8);
+    $('heard').textContent = h.join(' ');
+    if (!S.follow || h.length < 2 || !wordEls.length) return;
+    const n = wordEls.length;
+    const near = locate(h, Math.max(0, follow.ptr - 10), Math.min(n - 1, follow.ptr + 40));
+    let hit = null;
+    if (near) {
+      const ahead = near.pos - follow.ptr;
+      const need = ahead < 0 ? 6 : ahead > 12 ? 5 : 4;   // stronger evidence to go back or jump far
+      if (near.score >= need) hit = near;
+    }
+    if (!hit && h.length >= 5) {                          // lost: search the whole script
+      const far = locate(h, 0, n - 1);
+      if (far && far.score >= 8) hit = far;
+    }
+    if (!hit || hit.pos === follow.ptr) return;
+    follow.ptr = clamp(hit.pos, 0, n);
+    const el = wordEls[Math.min(follow.ptr, n - 1)];
+    voiceTarget = el.offsetTop - lineY();
+    update({ wordIdx: follow.ptr });
+  }
+
+  function setVoiceState(text, kind) {
+    $('voiceState').textContent = text;
+    $('voiceState').className = 'badge' + (kind ? ' ' + kind : '');
+  }
+  function grammar() {
+    const words = Array.from(new Set(keys().filter(Boolean)));
+    words.push('[unk]');
+    return JSON.stringify(words);
+  }
+
+  const voskEngine = {
+    models: {}, run: 0, ctx: null, stream: null, rec: null,
+    loadLib() {
+      if (window.Vosk) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'node_modules/vosk-browser/dist/vosk.js';
+        s.onload = resolve;
+        s.onerror = () => reject(new Error('ses tanıma kitaplığı yüklenemedi'));
+        document.head.appendChild(s);
+      });
+    },
+    // load the language model ahead of time so Start does not wait for it
+    preload(lang) {
+      if (!this.models[lang]) {
+        this.models[lang] = this.loadLib().then(() => window.Vosk.createModel(new URL('models/' + lang + '.tar.gz', location.href).href, window.PARI_VOSK_LOG || 0));
+        this.models[lang].catch(() => { delete this.models[lang]; });
+      }
+      return this.models[lang];
+    },
+    async start(lang) {
+      const run = ++this.run;
+      setVoiceState('Model yükleniyor…');
+      const model = await this.preload(lang);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+      if (run !== this.run) { stream.getTracks().forEach((t) => t.stop()); return; }
+      const ctx = new AudioContext();
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const rec = new model.KaldiRecognizer(ctx.sampleRate, grammar());
+      rec.on('result', (m) => onHeard(m.result.text || '', true));
+      rec.on('partialresult', (m) => onHeard(m.result.partial || '', false));
+      const src = ctx.createMediaStreamSource(stream);
+      const proc = ctx.createScriptProcessor(4096, 1, 1);
+      proc.onaudioprocess = (e) => {
+        try { rec.acceptWaveform(e.inputBuffer); } catch (err) {}
+        meter(e.inputBuffer.getChannelData(0));
+      };
+      src.connect(proc);
+      proc.connect(ctx.destination);
+      Object.assign(this, { ctx, stream, rec });
+      setVoiceState('Dinliyor', 'on');
+    },
+    stop() {
+      this.run++;
+      try { if (this.rec) this.rec.remove(); } catch (e) {}
+      try { if (this.ctx) this.ctx.close(); } catch (e) {}
+      try { if (this.stream) this.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+      this.ctx = this.stream = this.rec = null;
+    }
+  };
+
+  const WebRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const webEngine = {
+    r: null,
+    start(lang) {
+      const r = new WebRec();
+      r.lang = lang === 'tr' ? 'tr-TR' : 'en-US';
+      r.continuous = true;
+      r.interimResults = true;
+      r.onresult = (e) => {
+        for (let i = e.resultIndex; i < e.results.length; i++) onHeard(e.results[i][0].transcript, e.results[i].isFinal);
+      };
+      r.onerror = (e) => { if (e.error !== 'no-speech' && e.error !== 'aborted') setVoiceState('Hata: ' + e.error, 'warn'); };
+      r.onend = () => { if (this.r === r) { try { r.start(); } catch (e) {} } };   // keeps listening after pauses
+      this.r = r;
+      r.start();
+      setVoiceState('Dinliyor', 'on');
+      return Promise.resolve();
+    },
+    stop() { const r = this.r; this.r = null; try { if (r) r.abort(); } catch (e) {} }
+  };
+
+  const engine = window.pariApp ? voskEngine : WebRec ? webEngine : null;
+  const voice = {
+    on: false, lang: null, loading: null, failed: null, ready: {},
+    start() {
+      this.on = true; this.lang = S.lang;
+      follow.heard = []; follow.partial = [];
+      engine.start(S.lang).catch((err) => {
+        this.on = false;
+        setVoiceState('Mikrofon açılamadı', 'warn');
+        $('voiceNote').textContent = String(err && err.message || err);
+      });
+    },
+    stop() {
+      if (!this.on) return;
+      this.on = false;
+      engine.stop();
+      $('level').style.width = '0';
+      setVoiceState(S.follow ? 'Hazır' : 'Kapalı');
+    }
+  };
+  function meter(buf) {
+    let sum = 0;
+    for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+    $('level').style.width = Math.min(100, Math.sqrt(sum / buf.length) * 400) + '%';
+  }
+  function syncVoice() {
+    if (!engine) return;
+    const want = role === 'operator' && S.follow && S.playing;
+    if (want && voice.on && voice.lang !== S.lang) voice.stop();
+    if (want && !voice.on) voice.start();
+    else if (!want && voice.on) voice.stop();
+    else if (!voice.on) {
+      if (S.follow && engine.preload && role === 'operator' && !voice.ready[S.lang]) {
+        if (voice.loading !== S.lang && voice.failed !== S.lang) {
+          const lang = voice.loading = S.lang;
+          engine.preload(lang).then(() => { voice.ready[lang] = true; }, () => { voice.failed = lang; })
+            .then(() => { voice.loading = null; render(); });
+        }
+        if (voice.failed === S.lang) setVoiceState('Model yüklenemedi', 'warn');
+        else setVoiceState('Model yükleniyor…');
+      } else setVoiceState(S.follow ? 'Hazır' : 'Kapalı');
+    }
+  }
+  $('voiceNote').textContent = !engine
+    ? 'Bu tarayıcı ses tanımayı desteklemiyor. Masaüstü uygulamasını ya da Chrome/Edge kullanın.'
+    : window.pariApp
+      ? 'Ses tanıma bu bilgisayarda çalışır; internet gerekmez. Sesle takip açıkken hız ayarı kullanılmaz.'
+      : 'Tarayıcıda ses tanıma internet ister (Chrome/Edge). İnternetsiz kullanım için masaüstü uygulamasını açın.';
+  if (!engine) $('follow').disabled = true;
+
   // ---------- keyboard ----------
   window.addEventListener('keydown', (e) => {
     const t = e.target;
@@ -540,7 +819,8 @@ body.tv.ask-fs .overlay { display: flex; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const map = {
       ' ': 'toggle', ArrowUp: 'lineBack', ArrowDown: 'lineFwd', PageUp: 'paraBack', PageDown: 'paraFwd',
-      '+': 'faster', '=': 'faster', '-': 'slower', r: 'restart', R: 'restart', Home: 'restart', m: 'mirror', M: 'mirror'
+      '+': 'faster', '=': 'faster', '-': 'slower', r: 'restart', R: 'restart', Home: 'restart', m: 'mirror', M: 'mirror',
+      v: 'follow', V: 'follow'
     };
     if (map[e.key]) { e.preventDefault(); ACTIONS[map[e.key]](); poke(); return; }
     if ((e.key === 'f' || e.key === 'F') && localTv) { e.preventDefault(); fullscreen(); return; }
@@ -556,9 +836,11 @@ body.tv.ask-fs .overlay { display: flex; }
     const follower = role === 'tv' && Date.now() - lastDriver < 700;
     if (S.playing && !follower) {
       S.elapsed += dt;
-      if (!dragging) S.offset += S.speed * PX_PER_SPEED * dt / 1000;
       const max = maxOffset();
-      if (S.offset >= max) { S.offset = max; update({ playing: false }); }
+      if (S.follow) {
+        if (!dragging && voiceTarget != null) S.offset += (clamp(voiceTarget, 0, max) - S.offset) * (1 - Math.exp(-dt / 220));
+      } else if (!dragging) S.offset += S.speed * PX_PER_SPEED * dt / 1000;
+      if (S.offset >= max && !S.follow) { S.offset = max; update({ playing: false }); }
       else {
         render();
         if (role === 'operator' && now - lastSend > 30) { lastSend = now; send({ type: 'state', data: shared(['offset', 'elapsed', 'playing']) }); }

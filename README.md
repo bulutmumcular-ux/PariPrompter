@@ -3,7 +3,22 @@
 Sahnedeki konuşmacının metnini bir TV'den okuyabilmesi için tek dosyalık bir uygulama. İnternet gerekmez; kurulum yok.
 (src: Claude, 2026-10-26 — tasarım: claude.ai "TV Prompter" canvas'ı, https://claude.ai/artifact/JZj8uhyYcXLT5c4dJEZTie)
 
-## Açmak
+## Masaüstü uygulaması (Mac + Windows) — sesle takip
+Konuşmacı okudukça metin kendiliğinden ilerler. Ses tanıma bilgisayarın içinde çalışır (Vosk; Türkçe ve İngilizce modeller uygulamanın içinde); internet gerekmez, ses hiçbir yere gönderilmez.
+(src: Claude, 2026-12-01 — sentetik sesle TR ve EN test edildi ✅; gerçek konuşmacı, salon gürültüsü ve Windows'ta denenmedi ❓)
+
+- **Mac:** `PariPrompter-<sürüm>-mac.dmg` → açın, PariPrompter'ı Uygulamalar'a sürükleyin. Uygulama Apple'a imzalatılmadığı için ilk açılışta uyarı çıkar: Uygulamalar'da sağ tık → **Aç** (ya da Sistem Ayarları → Gizlilik ve Güvenlik → **Yine de aç**). Mikrofon izni sorulunca **İzin ver**.
+- **Windows:** `PariPrompter-<sürüm>-windows.exe` tek dosyadır, kurulum yok; çift tıklayın. SmartScreen uyarısında **Ek bilgi → Yine de çalıştır**. Her açılışta birkaç saniye kendini açar.
+
+Kullanım:
+1. **Sesle takip**'i açın, dili seçin (**Türkçe / English**). Rozet **Hazır** olunca model yüklenmiştir (ilk seferde biraz sürer).
+2. **Başlat**'a basın: mikrofon dinlemeye başlar, ses çubuğu hareket eder, duyulan sözcükler panelde görünür.
+3. Konuşmacı okudukça okunan sözcükler TV'de grileşir ve okunan satır okuma çizgisinde kalır. Konuşmacı ara verirse metin bekler; atlarsa ya da geri dönerse birkaç sözcük sonra yerini yeniden bulur.
+4. Elle kaydırma (tekerlek, ↑/↓, Page Up/Down) her zaman çalışır; takip yeni konumdan devam eder. `V` sesle takibi açar/kapatır.
+
+Sesle takip açıkken hız ayarı kullanılmaz. Mikrofonu konuşmacıya yakın tutun; salon sesi ve müzik tanımayı zorlaştırır.
+
+## Tarayıcı sürümü
 - **`PariPrompter.html`** tek başına yeter: yazı tipleri dosyanın içinde. USB'ye ya da paylaşılan klasöre kopyalayıp çift tıklayın; internet ve kurulum gerekmez. En iyi sonuç için **Chrome** ya da **Edge** kullanın.
 - `PariPrompter.html` derlenmiş dosyadır; elle düzenlemeyin. Değişiklikler `prompter.html`'de yapılır, sonra `python3 build.py` çalıştırılır (yazı tiplerini `fonts/` klasöründen dosyaya gömer).
 
@@ -34,6 +49,18 @@ Tek ekran (ya da yansıtma) ile: **Bu pencerede TV** düğmesi aynı pencereyi T
 - Tek başına `[ ... ]` içindeki paragraf TV'de yeşil işaret olarak görünür, ör. `[Duraklat]`, `[Kameraya bak]`.
 
 ## Notlar
+- Tarayıcı sürümünde (`PariPrompter.html`) sesle takip Chrome/Edge'in kendi ses tanımasıyla çalışır ve **internet ister**. İnternetsiz sesle takip için masaüstü uygulamasını kullanın.
 - Metin ve ayarlar tarayıcıda hatırlanır (aynı bilgisayar + aynı tarayıcı). Gösteriden önce **Metni kaydet** ile .txt yedeği alın.
 - Zamanlayıcı yalnızca metin akarken ilerler. Geri sayımda son 30 saniyede sarı, süre aşılınca kırmızı olur.
 - Panel ile TV penceresi arasındaki bağ, panelden açılan pencerede her tarayıcıda çalışır. Elle açılan ikinci pencere (`prompter.html#tv`) ancak tarayıcı izin verirse eşitlenir; Chrome'da `file://` için bu doğrulanmadı ❓ — sorun olursa TV penceresini hep paneldeki düğmeyle açın.
+
+## Masaüstü sürümünü derlemek (geliştirici)
+Mac'te, Node.js 20+ ile:
+```bash
+npm install
+npm run models      # Vosk TR + EN modellerini indirir (models/, ~80 MB)
+npm start           # geliştirme modunda açar
+npm run dist        # dist/ altına Mac .dmg ve Windows .exe üretir
+```
+Derlenen dosyalar ve modeller depoya konmaz (çok büyük); `dist/` içinden paylaşılır.
+Test için: `PARI_FAKE_AUDIO=/yol/ses.wav npm start` mikrofon yerine bir WAV dosyası çalar.

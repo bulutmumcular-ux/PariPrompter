@@ -1,0 +1,79 @@
+{
+  "name": "pariprompter",
+  "productName": "PariPrompter",
+  "version": "1.1.0",
+  "description": "TV ekranı için prompter — sesle takip (TR/EN, çevrimdışı)",
+  "main": "electron/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "models": "bash scripts/fetch-models.sh",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win",
+    "dist": "electron-builder --mac --win"
+  },
+  "dependencies": {
+    "vosk-browser": "^0.0.8"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "art.paribu.pariprompter",
+    "productName": "PariPrompter",
+    "copyright": "Paribu Art",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "package.json",
+      "electron/**",
+      "prompter.html",
+      "fonts/**",
+      "node_modules/vosk-browser/dist/vosk.js"
+    ],
+    "extraResources": [
+      {
+        "from": "models",
+        "to": "models",
+        "filter": [
+          "*.tar.gz"
+        ]
+      }
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Sesle takip için konuşmacının sesi bu bilgisayarda tanınır; ses hiçbir yere gönderilmez."
+      },
+      "identity": "-"
+    },
+    "dmg": {
+      "artifactName": "PariPrompter-${version}-mac.dmg"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "PariPrompter-${version}-windows.exe"
+    }
+  }
+}
