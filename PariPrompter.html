@@ -690,22 +690,38 @@ body.tv.ask-fs .overlay { display: flex; }
     return JSON.stringify(words);
   }
 
+  // <script> tags also load from file://, unlike fetch: the offline web bundle relies on that
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = () => { s.remove(); reject(new Error(src + ' yüklenemedi')); };
+      document.head.appendChild(s);
+    });
+  }
+  // desktop app: served model archives; web bundle: models/<lang>.js holds the archive as base64
+  async function modelUrl(lang) {
+    if (window.pariApp) return new URL('models/' + lang + '.tar.gz', location.href).href;
+    const key = 'PARI_MODEL_' + lang;
+    if (!window[key]) await loadScript('models/' + lang + '.js');
+    const url = 'data:application/gzip;base64,' + window[key];
+    delete window[key];
+    // a data: URL reaches the speech worker even on file:// pages, where blob: and file: fetches fail;
+    // the #key names the model in the browser's cache, so it is unpacked only on first use
+    return url + '#' + lang + '-v1';
+  }
+
   const voskEngine = {
     models: {}, run: 0, ctx: null, stream: null, rec: null,
     loadLib() {
       if (window.Vosk) return Promise.resolve();
-      return new Promise((resolve, reject) => {
-        const s = document.createElement('script');
-        s.src = 'node_modules/vosk-browser/dist/vosk.js';
-        s.onload = resolve;
-        s.onerror = () => reject(new Error('ses tanıma kitaplığı yüklenemedi'));
-        document.head.appendChild(s);
-      });
+      return loadScript(window.pariApp ? 'node_modules/vosk-browser/dist/vosk.js' : 'vosk.js');
     },
     // load the language model ahead of time so Start does not wait for it
     preload(lang) {
       if (!this.models[lang]) {
-        this.models[lang] = this.loadLib().then(() => window.Vosk.createModel(new URL('models/' + lang + '.tar.gz', location.href).href, window.PARI_VOSK_LOG || 0));
+        this.models[lang] = this.loadLib().then(() => modelUrl(lang)).then((url) => window.Vosk.createModel(url, window.PARI_VOSK_LOG || 0));
         this.models[lang].catch(() => { delete this.models[lang]; });
       }
       return this.models[lang];
@@ -762,7 +778,7 @@ body.tv.ask-fs .overlay { display: flex; }
     stop() { const r = this.r; this.r = null; try { if (r) r.abort(); } catch (e) {} }
   };
 
-  const engine = window.pariApp ? voskEngine : WebRec ? webEngine : null;
+  let engine = window.pariApp ? voskEngine : WebRec ? webEngine : null;
   const voice = {
     on: false, lang: null, loading: null, failed: null, ready: {},
     start() {
@@ -805,12 +821,24 @@ body.tv.ask-fs .overlay { display: flex; }
       } else setVoiceState(S.follow ? 'Hazır' : 'Kapalı');
     }
   }
-  $('voiceNote').textContent = !engine
-    ? 'Bu tarayıcı ses tanımayı desteklemiyor. Masaüstü uygulamasını ya da Chrome/Edge kullanın.'
-    : window.pariApp
-      ? 'Ses tanıma bu bilgisayarda çalışır; internet gerekmez. Sesle takip açıkken hız ayarı kullanılmaz.'
-      : 'Tarayıcıda ses tanıma internet ister (Chrome/Edge). İnternetsiz kullanım için masaüstü uygulamasını açın.';
-  if (!engine) $('follow').disabled = true;
+  function voiceNote() {
+    $('voiceNote').textContent = !engine
+      ? 'Bu tarayıcı ses tanımayı desteklemiyor. Chrome ya da Edge kullanın.'
+      : engine === voskEngine
+        ? 'Ses tanıma bu bilgisayarda çalışır; internet gerekmez. Sesle takip açıkken hız ayarı kullanılmaz.'
+        : 'Bu sürümde ses tanıma internet ister (Chrome/Edge). İnternetsiz kullanım için PariPrompter klasörünün tamamını (zip) kullanın.';
+    $('follow').disabled = !engine;
+  }
+  voiceNote();
+  // browser: when vosk.js sits next to this page (offline bundle), recognise speech locally
+  if (!window.pariApp && role === 'operator') {
+    loadScript('vosk.js').then(() => {
+      voice.stop();
+      engine = voskEngine;
+      voiceNote();
+      render();
+    }, () => {});
+  }
 
   // ---------- keyboard ----------
   window.addEventListener('keydown', (e) => {

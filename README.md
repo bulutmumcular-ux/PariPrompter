@@ -3,11 +3,17 @@
 Sahnedeki konuşmacının metnini bir TV'den okuyabilmesi için tek dosyalık bir uygulama. İnternet gerekmez; kurulum yok.
 (src: Claude, 2026-10-26 — tasarım: claude.ai "TV Prompter" canvas'ı, https://claude.ai/artifact/JZj8uhyYcXLT5c4dJEZTie)
 
+## En kolayı: kurulumsuz klasör (Chrome) — sesle takip, internetsiz
+`PariPrompter-web.zip`'i indirin, açın. Çıkan **PariPrompter** klasöründeki `PariPrompter.html`'i **Chrome** ile açın (sağ tık → Birlikte Aç → Google Chrome). Uygulama kurulmadığı için Mac'in "güvenli değil" uyarısı çıkmaz; Windows'ta da aynı klasör çalışır.
+- Klasörü bütün olarak tutun: `vosk.js` ve `models/` sayfanın yanında durmalı. Yalnızca HTML'i kopyalarsanız sesle takip internetli moda düşer.
+- İlk kullanımda model açılır (birkaç saniye); sonra tarayıcı hatırlar. Chrome mikrofon izni sorar: **İzin ver**.
+(src: Claude, 2026-12-01 — Mac'te Chrome ile file:// üzerinden sentetik sesle TR ve EN test edildi ✅; Windows, Edge ve Safari denenmedi ❓)
+
 ## Masaüstü uygulaması (Mac + Windows) — sesle takip
 Konuşmacı okudukça metin kendiliğinden ilerler. Ses tanıma bilgisayarın içinde çalışır (Vosk; Türkçe ve İngilizce modeller uygulamanın içinde); internet gerekmez, ses hiçbir yere gönderilmez.
 (src: Claude, 2026-12-01 — sentetik sesle TR ve EN test edildi ✅; gerçek konuşmacı, salon gürültüsü ve Windows'ta denenmedi ❓)
 
-- **Mac:** `PariPrompter-<sürüm>-mac.dmg` → açın, PariPrompter'ı Uygulamalar'a sürükleyin. Uygulama Apple'a imzalatılmadığı için ilk açılışta uyarı çıkar: Uygulamalar'da sağ tık → **Aç** (ya da Sistem Ayarları → Gizlilik ve Güvenlik → **Yine de aç**). Mikrofon izni sorulunca **İzin ver**.
+- **Mac:** `PariPrompter-<sürüm>-mac.dmg` → açın, PariPrompter'ı Uygulamalar'a sürükleyin. Uygulama Apple'a imzalatılmadığı için macOS "güvenli değil" der: bir kez açmayı deneyin, sonra Sistem Ayarları → Gizlilik ve Güvenlik → **Yine de Aç**. Şirket yönetimindeki (ör. Jamf) Mac'lerde bu da engellenebilir (🟡 kullanıcı bildirdi, 2026-12-01); o zaman yukarıdaki kurulumsuz klasörü kullanın. Mikrofon izni sorulunca **İzin ver**.
 - **Windows:** `PariPrompter-<sürüm>-windows.exe` tek dosyadır, kurulum yok; çift tıklayın. SmartScreen uyarısında **Ek bilgi → Yine de çalıştır**. Her açılışta birkaç saniye kendini açar.
 
 Kullanım:
@@ -61,6 +67,7 @@ npm install
 npm run models      # Vosk TR + EN modellerini indirir (models/, ~80 MB)
 npm start           # geliştirme modunda açar
 npm run dist        # dist/ altına Mac .dmg ve Windows .exe üretir
+python3 build.py    # PariPrompter.html + dist/PariPrompter-web.zip (kurulumsuz klasör)
 ```
 Derlenen dosyalar ve modeller depoya konmaz (çok büyük); `dist/` içinden paylaşılır.
 Test için: `PARI_FAKE_AUDIO=/yol/ses.wav npm start` mikrofon yerine bir WAV dosyası çalar.
